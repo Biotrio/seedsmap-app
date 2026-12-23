@@ -1,15 +1,221 @@
-
 <!doctype html>
-<html>
+<html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Seedsmap</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Seedsmap</title>
+<style>
+:root{
+  --bg:var(--tg-theme-bg-color,#fff);
+  --text:var(--tg-theme-text-color,#14231c);
+  --btn:var(--tg-theme-button-color,#1f7a4d);
+  --btn-text:var(--tg-theme-button-text-color,#fff);
+  --card:var(--tg-theme-secondary-bg-color,#f0f4f1);
+  --hint:var(--tg-theme-hint-color,#6b7a72);
+  --safe:max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px));
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,Roboto,sans-serif;padding-bottom:calc(76px + var(--safe))}
+main,header{max-width:560px;margin:auto;padding:0 14px}
+header{padding-top:14px}
+h1{font-size:26px;letter-spacing:-.5px}
+h2{font-size:18px;margin:14px 0 10px}
+h3{font-size:16px;line-height:1.3;margin:6px 0 3px}
+.hint{color:var(--hint);font-size:13px}
+input,textarea,select{width:100%;font:inherit;font-size:16px;color:var(--text);background:var(--card);border:1px solid transparent;border-radius:12px;padding:10px 12px}
+#search{margin-top:10px}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;background:var(--btn);color:var(--btn-text);padding:8px 14px;font-weight:600}
+:focus-visible{outline:2px solid var(--btn);outline-offset:2px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:10px 0;scrollbar-width:none}
+.chips button{white-space:nowrap;background:var(--card);color:var(--text);border-radius:20px;padding:7px 13px;font-weight:500}
+.chips button.on{background:var(--btn);color:var(--btn-text)}
+.card{background:var(--card);border-radius:16px;padding:12px;margin-bottom:10px}
+.badge{font-size:12px;font-weight:600;border-left:3px solid var(--c);padding-left:6px}
+.desc{color:var(--hint);font-size:14px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:9px}
+.row b{font-size:14px}
+.wide{width:100%;padding:12px;margin-bottom:10px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--bg);border-top:1px solid var(--card);padding:4px 4px calc(4px + var(--safe))}
+nav button{flex:1;background:none;color:var(--hint);font-size:11px;padding:6px 0}
+nav button span{display:block;font-size:20px;line-height:1.2}
+nav button.on{color:var(--btn)}
+#modal{position:fixed;inset:0;background:#0007;display:none;align-items:flex-end;z-index:2}
+#modal.open{display:flex}
+#sheet{background:var(--bg);width:100%;max-width:560px;max-height:90%;overflow:auto;margin:auto auto 0;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + var(--safe))}
+#sheet input,#sheet textarea,#sheet select{margin-top:8px}
+#sheet .wide{margin:10px 0 0}
+.ghost{background:var(--card);color:var(--text)}
+</style>
 </head>
-<body style="background:#0b1218;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0">
-  <div style="text-align:center">
-    <h1>Seedsmap</h1>
-    <p>Swipe deals — coming soon.</p>
-  </div>
+<body>
+<header>
+  <h1>Seedsmap</h1>
+  <p class="hint">Сделки, партнёры и услуги для проектов</p>
+  <input id="search" type="search" placeholder="Поиск по объявлениям" aria-label="Поиск">
+</header>
+<main id="view"></main>
+<nav id="nav"></nav>
+<div id="modal"><div id="sheet" role="dialog" aria-modal="true"></div></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const CATS = {
+  deal: ['Сделки и инвестиции', '#2e9e62'],
+  service: ['Запросы на услуги', '#d98a1f'],
+  partner: ['Поиск партнёров', '#4a7fe0']
+};
+const card = (id, cat, title, desc, terms) => ({id, cat, title, desc, terms, contact: ''});
+const MOCK = [
+  card(1,'deal','Раунд pre-seed для агротех-платформы','Сервис мониторинга полей со спутника. Есть MVP и три пилотных хозяйства.','$150 000 за 10%'),
+  card(2,'service','Нужен дизайнер мобильного приложения','Прототип и UI-кит для маркетплейса семян. Срок — четыре недели.','до 8 000 R$'),
+  card(3,'partner','Ищем сооснователя по продажам','B2B SaaS для фермерских кооперативов. Нужен опыт в агросекторе.','доля 15–20%'),
+  card(4,'deal','Продаётся доля в тепличном проекте','Действующее производство зелени с постоянными покупателями.','$40 000 за 25%'),
+  card(5,'service','Юрист для инвестиционного договора','Нужно подготовить и проверить SAFE для ранней стадии.','по договорённости'),
+  card(6,'partner','Технический партнёр для IoT-датчиков','Есть рынок и первые клиенты, нужна разработка железа.','доля обсуждается')
+];
+
+// Хранилище не должно ломать запуск, если недоступно или повреждено
+function load(key, def) {
+  try {
+    const v = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(v) === Array.isArray(def) && typeof v === typeof def && v ? v : def;
+  } catch (e) { return def; }
+}
+function save() {
+  try {
+    localStorage.setItem('sm_mine', JSON.stringify(mine));
+    localStorage.setItem('sm_replies', JSON.stringify(replies));
+    localStorage.setItem('sm_contact', JSON.stringify(profile));
+  } catch (e) {}
+}
+let mine = load('sm_mine', []), replies = load('sm_replies', []), profile = load('sm_contact', {contact: ''});
+let tab = 'home', filter = 'all', query = '';
+const all = () => [...mine, ...MOCK];
+
+const cardHTML = x => `<article class="card">
+  <span class="badge" style="--c:${CATS[x.cat][1]}">${CATS[x.cat][0]}</span>
+  <h3>${esc(x.title)}</h3><p class="desc">${esc(x.desc)}</p>
+  <div class="row"><b>${esc(x.terms)}</b>${mine.some(m => m.id === x.id)
+    ? '<span class="hint">Ваше</span>'
+    : `<button data-reply="${x.id}">Откликнуться</button>`}</div></article>`;
+
+function list(items) {
+  const q = query.trim().toLowerCase();
+  const found = items.filter(x => (x.title + ' ' + x.desc + ' ' + x.terms).toLowerCase().includes(q));
+  return found.map(cardHTML).join('') || '<p class="hint">Ничего не найдено. Измените запрос или фильтр.</p>';
+}
+
+function renderView() {
+  let h = '';
+  if (tab === 'home') {
+    h = '<div class="chips">' + [['all','Все'], ...Object.entries(CATS).map(([k,v]) => [k,v[0]])]
+      .map(([k,n]) => `<button data-filter="${k}" class="${filter===k?'on':''}">${n}</button>`).join('') +
+      '</div>' + list(all().filter(x => filter === 'all' || x.cat === filter));
+  } else if (tab === 'service' || tab === 'partner') {
+    h = `<h2>${CATS[tab][0]}</h2><button class="wide" data-new="${tab}">${tab === 'service' ? '+ Создать запрос' : '+ Разместить анкету'}</button>` +
+      list(all().filter(x => x.cat === tab));
+  } else {
+    let name = 'Гость';
+    try { name = window.Telegram?.WebApp?.initDataUnsafe?.user?.first_name || name; } catch (e) {}
+    h = `<h2>${esc(name)}</h2>
+      <label class="hint" for="contact">Ваш контакт в Telegram</label>
+      <input id="contact" placeholder="@username" value="${esc(profile.contact)}">
+      <h2>Мои заявки</h2>${mine.map(cardHTML).join('') || '<p class="hint">Пока пусто. Создайте запрос или анкету.</p>'}
+      <h2>Мои отклики</h2>${replies.map(r => `<div class="card"><h3>${esc(r.title)}</h3><p class="hint">${esc(r.text)}</p></div>`).join('') || '<p class="hint">Вы ещё не откликались.</p>'}`;
+  }
+  $('#view').innerHTML = h;
+  $('#search').style.display = tab === 'profile' ? 'none' : '';
+}
+
+function renderNav() {
+  $('#nav').innerHTML = [['home','🏠','Главная'],['service','🛠️','Запросы'],['partner','🤝','Партнёры'],['profile','👤','Профиль']]
+    .map(([k,i,n]) => `<button data-tab="${k}" class="${tab===k?'on':''}"><span>${i}</span>${n}</button>`).join('');
+}
+
+const openModal = html => { $('#sheet').innerHTML = html; $('#modal').classList.add('open'); };
+const closeModal = () => $('#modal').classList.remove('open');
+
+function replyForm(x) {
+  openModal(`<h3>${esc(x.title)}</h3><p class="hint">${esc(x.terms)}</p>
+    <form data-send="${x.id}"><textarea name="text" rows="4" required>Здравствуйте! Интересует «${esc(x.title)}».</textarea>
+    <button class="wide">Отправить в Telegram</button></form>
+    <button class="wide ghost" data-close>Закрыть</button>`);
+}
+
+function createForm(cat) {
+  const service = cat === 'service';
+  openModal(`<h3>${service ? 'Новый запрос' : 'Новая анкета партнёра'}</h3>
+    <form data-create="${cat}">
+    <input name="title" required maxlength="80" placeholder="${service ? 'Какая услуга нужна' : 'Кого вы ищете'}">
+    <textarea name="desc" required maxlength="500" rows="3" placeholder="Коротко о проекте и задаче"></textarea>
+    <input name="terms" required maxlength="40" placeholder="${service ? 'Бюджет' : 'Условия, доля'}">
+    <input name="contact" required pattern="@?[A-Za-z0-9_]{5,32}" placeholder="@username" value="${esc(profile.contact)}">
+    <button class="wide">Опубликовать</button></form>
+    <button class="wide ghost" data-close>Отмена</button>`);
+}
+
+function openTelegram(x, text) {
+  const user = (x.contact || '').replace('@', '');
+  // У тестовых карточек нет контакта: открываем выбор чата
+  const url = user
+    ? `https://t.me/${encodeURIComponent(user)}?text=${encodeURIComponent(text)}`
+    : `https://t.me/share/url?url=${encodeURIComponent('https://t.me')}&text=${encodeURIComponent(text)}`;
+  try {
+    const tg = window.Telegram?.WebApp;
+    if (tg?.initData && tg.openTelegramLink) return tg.openTelegramLink(url);
+  } catch (e) {}
+  window.open(url, '_blank');
+}
+
+document.addEventListener('click', e => {
+  if (e.target.id === 'modal' || e.target.closest('[data-close]')) return closeModal();
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.tab) { tab = d.tab; query = $('#search').value = ''; renderNav(); renderView(); scrollTo(0, 0); }
+  else if (d.filter) { filter = d.filter; renderView(); }
+  else if (d.new) createForm(d.new);
+  else if (d.reply) replyForm(all().find(x => x.id == d.reply));
+});
+
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  const f = e.target, data = Object.fromEntries(new FormData(f));
+  for (const k in data) data[k] = data[k].trim();
+  if (Object.values(data).some(v => !v)) return;
+  if (f.dataset.create) {
+    mine.unshift({...data, id: Date.now(), cat: f.dataset.create});
+    profile.contact = data.contact;
+  } else {
+    const x = all().find(i => i.id == f.dataset.send);
+    replies.unshift({title: x.title, text: data.text});
+    openTelegram(x, data.text);
+  }
+  save(); closeModal(); renderView();
+});
+
+$('#search').addEventListener('input', e => { query = e.target.value; renderView(); });
+document.addEventListener('input', e => {
+  if (e.target.id === 'contact') { profile.contact = e.target.value.trim(); save(); }
+});
+
+// 1. Сначала мгновенно рисуем интерфейс
+renderNav();
+renderView();
+
+// 2. Потом подключаем Telegram, не блокируя отрисовку
+function initTelegram() {
+  try {
+    window.Telegram?.WebApp?.ready();
+    window.Telegram?.WebApp?.expand();
+  } catch (e) { console.warn('Telegram WebApp недоступен', e); }
+}
+const sdk = document.createElement('script');
+sdk.src = 'https://telegram.org/js/telegram-web-app.js';
+sdk.async = true;
+sdk.onload = () => { initTelegram(); if (tab === 'profile') renderView(); };
+document.head.appendChild(sdk);
+</script>
 </body>
 </html>
